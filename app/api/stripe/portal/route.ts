@@ -1,0 +1,40 @@
+import { createClient } from '@/lib/supabase/server'
+import { stripe } from '@/lib/stripe/client'
+import { NextResponse } from 'next/server'
+
+export async function POST() {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await supabase.auth.getUser()
+
+    if (!user) {
+      return NextResponse.json({ error: 'No autenticado' }, { status: 401 })
+    }
+
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('stripe_customer_id')
+      .eq('id', user.id)
+      .single()
+
+    if (!profile?.stripe_customer_id) {
+      return NextResponse.json(
+        { error: 'No tienes una suscripción activa' },
+        { status: 400 }
+      )
+    }
+
+    const portalSession = await stripe.billingPortal.sessions.create({
+      customer: profile.stripe_customer_id,
+      return_url: `${process.env.NEXT_PUBLIC_APP_URL}/cuenta`,
+    })
+
+    return NextResponse.json({ url: portalSession.url })
+  } catch (error) {
+    console.error('Error creando portal:', error)
+    return NextResponse.json(
+      { error: 'Error al abrir el portal de facturación' },
+      { status: 500 }
+    )
+  }
+}
